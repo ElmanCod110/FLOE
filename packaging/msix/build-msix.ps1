@@ -114,7 +114,6 @@ try {
 
     Write-Host "Creating an ephemeral development signing certificate with .NET CertificateRequest..."
     $rsa = [System.Security.Cryptography.RSA]::Create(2048)
-    try {
         $distinguishedName = [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($publisher)
         $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
             $distinguishedName,
@@ -141,8 +140,7 @@ try {
 
         $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
         $notAfter = $notBefore.AddYears(5)
-        $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
-    }
+    $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
 
     $plainPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $pfxBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $plainPassword)
@@ -151,7 +149,6 @@ try {
     $cerBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
     [System.IO.File]::WriteAllBytes($certificatePath, $cerBytes)
     [System.Array]::Clear($cerBytes, 0, $cerBytes.Length)
-    $certificate.Dispose()
     $rsa.Dispose()
 
     Write-Host "Importing the public test certificate into temporary trust stores..."
@@ -183,6 +180,7 @@ try {
             Remove-Item -Path "Cert:\CurrentUser\Root\$thumbprint" -ErrorAction SilentlyContinue
         }
         Remove-Item -Path "Cert:\CurrentUser\My\$thumbprint" -ErrorAction SilentlyContinue
+        $certificate.Dispose()
     }
     if (Test-Path -LiteralPath $pfxPath) {
         Remove-Item -LiteralPath $pfxPath -Force
