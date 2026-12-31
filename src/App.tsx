@@ -12,7 +12,7 @@ type FloeEvent = {
   severity: "info" | "warning" | "critical";
   timestamp: number;
 };
-type CpuSample = { usage: number; event: FloeEvent | null };
+type EventSnapshot = { usage: number | null; events: FloeEvent[]; errors: string[] };
 
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
@@ -91,20 +91,26 @@ export default function App() {
     const sample = async () => {
       if (!isTauri()) return;
       try {
-        const result = await invoke<CpuSample>("sample_cpu");
+        const result = await invoke<EventSnapshot>("get_snapshot");
         if (!active) return;
-        if (Number.isFinite(result.usage)) {
+        if (result.usage !== null && Number.isFinite(result.usage)) {
           setCpu(Math.max(0, Math.min(100, result.usage)));
           setLastSample("Live · native Windows sample");
         }
-        if (result.event) {
-          setEvents(current => [result.event!, ...current.filter(item => item.id !== result.event!.id)].slice(0, 100));
+        if (result.events.length > 0) {
+          setEvents(current => [
+            ...result.events,
+            ...current.filter(item => !result.events.some(event => event.id === item.id)),
+          ].slice(0, 100));
           if (mode === "broadcast") {
-            setAlert(result.event);
+            setAlert(result.events[0]);
             setExpanded(true);
             setTab("events");
             if (immersive) setRevealed(true);
           }
+        }
+        if (result.errors.length > 0) {
+          setEventError(result.errors[0]);
         }
       } catch {
         if (active) setLastSample("CPU sample unavailable");
