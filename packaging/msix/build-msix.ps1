@@ -112,17 +112,52 @@ try {
         throw "MakeAppx failed with exit code $LASTEXITCODE."
     }
 
-    Write-Host "Creating an ephemeral development signing certificate..."
-    $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -FriendlyName "FLOE MSIX temporary development certificate" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -HashAlgorithm SHA256 -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(5) -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
+    Write-Host "Creating an ephemeral development signing certificate with .NET CertificateRequest..."
+    $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+    try {
+        $distinguishedName = [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($publisher)
+        $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+            $distinguishedName,
+            $rsa,
+            [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+            [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+        )
+        $request.CertificateExtensions.Add(
+            [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($false, $false, 0, $false)
+        )
+        $request.CertificateExtensions.Add(
+            [System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new(
+                [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature,
+                $true
+            )
+        )
+        $codeSigningOid = [System.Security.Cryptography.Oid]::new("1.3.6.1.5.5.7.3.3")
+        $enhancedKeyUsage = [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new(
+            [System.Security.Cryptography.OidCollection]::new(),
+            $true
+        )
+        $enhancedKeyUsage.EnhancedKeyUsages.Add($codeSigningOid) | Out-Null
+        $request.CertificateExtensions.Add($enhancedKeyUsage)
+
+        $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
+        $notAfter = $notBefore.AddYears(5)
+        $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
+    } finally {
+        $rsa.Dispose()
+    }
 
     $plainPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-    $securePassword = ConvertTo-SecureString $plainPassword -AsPlainText -Force
-    Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $securePassword | Out-Null
-    Export-Certificate -Cert $certificate -FilePath $certificatePath | Out-Null
+    $pfxBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $plainPassword)
+    [System.IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+    [System.Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
+    $cerBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
+    [System.IO.File]::WriteAllBytes($certificatePath, $cerBytes)
+    [System.Array]::Clear($cerBytes, 0, $cerBytes.Length)
 
-    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+    Write-Host "Importing the public test certificate into temporary trust stores..."
+    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\\CurrentUser\\Root" | Out-Null
     $trustedRoot = $true
-    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\CurrentUser\TrustedPeople" | Out-Null
+    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\\CurrentUser\\TrustedPeople" | Out-Null
     $trustedPeople = $true
 
     Write-Host "Signing MSIX with a temporary test certificate..."
