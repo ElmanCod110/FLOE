@@ -24,6 +24,16 @@ pub fn acknowledge_events(
 }
 
 #[tauri::command]
+pub fn acknowledge_errors(
+    state: State<'_, Arc<Mutex<EventEngine>>>,
+    errors: Vec<String>,
+) -> Result<(), String> {
+    let mut engine = state.lock().map_err(|_| "Event engine is unavailable".to_string())?;
+    engine.acknowledge_errors(&errors);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn list_events(
     state: State<'_, Arc<Mutex<EventEngine>>>,
 ) -> Result<Vec<FloeEvent>, String> {
