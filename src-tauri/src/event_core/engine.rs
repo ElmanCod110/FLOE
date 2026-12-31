@@ -77,7 +77,9 @@ impl EventEngine {
     }
 
     pub fn clear_events(&mut self) -> Result<(), String> {
-        self.journal.clear()
+        self.journal.clear()?;
+        self.pending_events.clear();
+        Ok(())
     }
 
     fn record_error(&mut self, error: String) {
