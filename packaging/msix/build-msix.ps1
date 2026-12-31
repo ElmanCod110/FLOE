@@ -107,13 +107,13 @@ try {
     }
 
     Write-Host "Creating MSIX package with Windows SDK MakeAppx..."
-    & $makeAppx.FullName pack /d $stage /p $packagePath
+    & $makeAppx.FullName pack /d $stage /p $packagePath /o
     if ($LASTEXITCODE -ne 0) {
         throw "MakeAppx failed with exit code $LASTEXITCODE."
     }
 
     Write-Host "Creating an ephemeral development signing certificate..."
-    $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -FriendlyName "FLOE MSIX temporary development certificate" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -NotAfter (Get-Date).AddDays(2) -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
+    $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -FriendlyName "FLOE MSIX temporary development certificate" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -HashAlgorithm SHA256 -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(5) -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
 
     $plainPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $securePassword = ConvertTo-SecureString $plainPassword -AsPlainText -Force
