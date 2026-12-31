@@ -12,7 +12,7 @@ type FloeEvent = {
   severity: "info" | "warning" | "critical";
   timestamp: number;
 };
-type CpuSample = { usage: number; event: FloeEvent | null };
+type EventSnapshot = { metrics: Record<string, number>; events: FloeEvent[]; errors: string[] };
 
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
@@ -82,29 +82,41 @@ export default function App() {
       if (!isTauri()) return;
       try {
         const history = await invoke<FloeEvent[]>("list_events");
-        if (active) setEvents(history);
+        if (active) {
+          setEvents(current => [
+            ...current,
+            ...history.filter(item => !current.some(existing => existing.id === item.id)),
+          ].slice(0, 100));
+        }
       } catch {
         if (active) setEventError("Event history could not be loaded.");
       }
     };
 
-    const sample = async () => {
+    const refreshSnapshot = async () => {
       if (!isTauri()) return;
       try {
-        const result = await invoke<CpuSample>("sample_cpu");
+        const result = await invoke<EventSnapshot>("get_snapshot");
         if (!active) return;
-        if (Number.isFinite(result.usage)) {
-          setCpu(Math.max(0, Math.min(100, result.usage)));
+        const cpuUsage = result.metrics["system.cpu.usage"];
+        if (typeof cpuUsage === "number" && Number.isFinite(cpuUsage)) {
+          setCpu(Math.max(0, Math.min(100, cpuUsage)));
           setLastSample("Live · native Windows sample");
         }
-        if (result.event) {
-          setEvents(current => [result.event!, ...current.filter(item => item.id !== result.event!.id)].slice(0, 100));
+        if (result.events.length > 0) {
+          setEvents(current => [
+            ...result.events,
+            ...current.filter(item => !result.events.some(event => event.id === item.id)),
+          ].slice(0, 100));
           if (mode === "broadcast") {
-            setAlert(result.event);
+            setAlert(result.events[0]);
             setExpanded(true);
             setTab("events");
             if (immersive) setRevealed(true);
           }
+        }
+        if (result.errors.length > 0) {
+          setEventError(result.errors[0]);
         }
       } catch {
         if (active) setLastSample("CPU sample unavailable");
@@ -112,8 +124,8 @@ export default function App() {
     };
 
     void loadEvents();
-    void sample();
-    const timer = window.setInterval(sample, 2500);
+    void refreshSnapshot();
+    const timer = window.setInterval(refreshSnapshot, 2500);
     return () => { active = false; window.clearInterval(timer); };
   }, [mode, immersive]);
 
