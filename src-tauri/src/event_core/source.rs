@@ -1,8 +1,14 @@
 use super::model::FloeEvent;
 
+#[derive(Debug, Clone)]
+pub struct MetricSample {
+    pub key: String,
+    pub value: f32,
+}
+
 #[derive(Default)]
 pub struct SourceOutput {
-    pub cpu_usage: Option<f32>,
+    pub metrics: Vec<MetricSample>,
     pub events: Vec<FloeEvent>,
 }
 
