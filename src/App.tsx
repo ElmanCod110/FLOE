@@ -164,7 +164,10 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
+    let refreshing = false;
     const refreshMedia = async () => {
+      if (refreshing) return;
+      refreshing = true;
       try {
         const snapshot = await invoke<MediaSnapshot>("get_media_snapshot");
         if (active) {
@@ -173,6 +176,8 @@ export default function App() {
         }
       } catch {
         if (active) setMediaError("Media session is unavailable.");
+      } finally {
+        refreshing = false;
       }
     };
     void refreshMedia();
@@ -328,7 +333,6 @@ export default function App() {
                   )}
                   {mediaError && <p className="media-error">{mediaError}</p>}
                   {!isTauri() && <p className="media-preview-note">Native media controls appear in the Windows app.</p>}
-                  {mediaError && !hasMedia && <p className="media-error">{mediaError}</p>}
                 </section>
               )}
 
