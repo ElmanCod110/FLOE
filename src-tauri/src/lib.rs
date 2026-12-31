@@ -42,6 +42,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             events::get_snapshot,
+            events::acknowledge_events,
             events::list_events,
             events::clear_events
         ])
