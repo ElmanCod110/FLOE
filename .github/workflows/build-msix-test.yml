@@ -1,0 +1,66 @@
+name: Build FLOE MSIX test package
+
+on:
+  push:
+    branches:
+      - "build/msix-test-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: floe-msix-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-msix:
+    name: Build and sign test MSIX
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build FLOE executable
+        run: npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
+
+      - name: Build and sign MSIX package
+        shell: pwsh
+        run: ./packaging/msix/build-msix.ps1 -ExecutablePath "src-tauri/target/x86_64-pc-windows-msvc/release/floe.exe" -OutputDirectory "src-tauri/target/msix"
+
+      - name: Validate test package outputs
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem "src-tauri/target/msix" -Filter "*.msix" -File
+          $certificate = Get-ChildItem "src-tauri/target/msix" -Filter "*.cer" -File
+          if ($package.Count -ne 1 -or $certificate.Count -ne 1) {
+            throw "Expected exactly one MSIX package and one certificate."
+          }
+          if ($package[0].Length -le 0 -or $certificate[0].Length -le 0) {
+            throw "MSIX package or certificate is empty."
+          }
+          Write-Host "MSIX: $($package[0].Name) ($($package[0].Length) bytes)"
+          Write-Host "Certificate: $($certificate[0].Name) ($($certificate[0].Length) bytes)"
+
+      - name: Upload install package and certificate
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLOE-MSIX-Windows-Test
+          path: |
+            src-tauri/target/msix/*.msix
+            src-tauri/target/msix/*.cer
+          if-no-files-found: error
+          retention-days: 3
