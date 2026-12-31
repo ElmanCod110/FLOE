@@ -15,8 +15,6 @@
       "title": "FLOE",
       "width": 520,
       "height": 430,
-      "minWidth": 180,
-      "minHeight": 48,
       "center": true,
       "decorations": false,
       "transparent": true,
