@@ -12,7 +12,7 @@ type FloeEvent = {
   severity: "info" | "warning" | "critical";
   timestamp: number;
 };
-type EventSnapshot = { usage: number | null; events: FloeEvent[]; errors: string[] };
+type EventSnapshot = { metrics: Record<string, number>; events: FloeEvent[]; errors: string[] };
 
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
@@ -98,8 +98,9 @@ export default function App() {
       try {
         const result = await invoke<EventSnapshot>("get_snapshot");
         if (!active) return;
-        if (result.usage !== null && Number.isFinite(result.usage)) {
-          setCpu(Math.max(0, Math.min(100, result.usage)));
+        const cpuUsage = result.metrics["system.cpu.usage"];
+        if (typeof cpuUsage === "number" && Number.isFinite(cpuUsage)) {
+          setCpu(Math.max(0, Math.min(100, cpuUsage)));
           setLastSample("Live · native Windows sample");
         }
         if (result.events.length > 0) {
