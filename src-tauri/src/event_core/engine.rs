@@ -3,7 +3,7 @@ use super::{
     model::FloeEvent,
     source::{EventSource, SourceOutput},
 };
-use std::{collections::VecDeque, path::PathBuf};
+use std::{collections::VecDeque, fs, path::PathBuf};
 
 const MAX_PENDING_EVENTS: usize = 100;
 
@@ -25,17 +25,30 @@ pub struct EventEngine {
 
 impl EventEngine {
     pub fn new(data_file: PathBuf, sources: Vec<Box<dyn EventSource>>) -> Self {
-        let journal = EventJournal::load(data_file.clone()).unwrap_or_else(|error| {
-            eprintln!("FLOE could not load event history: {error}");
-            EventJournal::empty(data_file)
-        });
+        let mut pending_errors = VecDeque::new();
+        let journal = match EventJournal::load(data_file.clone()) {
+            Ok(journal) => journal,
+            Err(error) => {
+                eprintln!("FLOE could not load event history: {error}");
+                let backup = data_file.with_extension("json.corrupt");
+                if data_file.exists() && !backup.exists() {
+                    if let Err(backup_error) = fs::copy(&data_file, &backup) {
+                        pending_errors.push_back(format!(
+                            "{error}; the unreadable history could not be backed up: {backup_error}"
+                        ));
+                    }
+                }
+                pending_errors.push_back(error);
+                EventJournal::empty(data_file)
+            }
+        };
 
         Self {
             sources,
             journal,
             cpu_usage: None,
             pending_events: VecDeque::new(),
-            pending_errors: VecDeque::new(),
+            pending_errors,
         }
     }
 
