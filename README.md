@@ -31,6 +31,10 @@ Add-AppxPackage -Path $package.FullName
 
 Use the exact MSIX filename attached to the release. The test certificate is not a production signing identity and should only be trusted when obtained alongside a FLOE test package. A production MSIX release will require a stable publisher identity and a trusted code-signing certificate.
 
+## Event architecture
+
+Native event collection runs independently of the React component lifecycle. Event sources implement a shared collection contract and feed the event engine, which keeps the current system snapshot, queues new events for presentation, and writes history through the local event journal. CPU pressure is the only active source in this version; notification, media-session, and download sources are not implemented yet.
+
 ## Development
 
 Requirements: Node.js 22+ and the Rust toolchain supported by Tauri 2.
@@ -44,4 +48,4 @@ Run the frontend checks with npm run check and npm run build.
 
 ## CI
 
-The Windows workflow runs for pull requests targeting main and on manual dispatch. It is not triggered by every push. It also builds a temporary MSIX package and checks its embedded CMS signature and signer identity. CI does not modify certificate stores or claim Windows trust-chain/deployment validation.
+The pull-request workflow type-checks and builds the frontend, then runs the native Rust event-engine tests. MSIX packaging and its cryptographic signature inspection remain in the tagged release workflow; pull requests do not pay that packaging cost. CI does not modify certificate stores or claim Windows trust-chain/deployment validation.
