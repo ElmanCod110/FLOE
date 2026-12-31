@@ -116,10 +116,39 @@ fn send_media_command(action: &str) -> Result<bool, String> {
         .GetCurrentSession()
         .map_err(|_| "There is no active media session.".to_string())?;
 
+    let playback = session.GetPlaybackInfo().map_err(|error| error.to_string())?;
+    let controls = playback.Controls().map_err(|error| error.to_string())?;
     let operation = match action {
-        "toggle" => session.TryTogglePlayPauseAsync(),
-        "next" => session.TrySkipNextAsync(),
-        "previous" => session.TrySkipPreviousAsync(),
+        "toggle" => {
+            if controls.IsPlayPauseToggleEnabled().unwrap_or(false) {
+                session.TryTogglePlayPauseAsync()
+            } else {
+                let status = playback.PlaybackStatus().map_err(|error| error.to_string())?;
+                if status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
+                    if !controls.IsPauseEnabled().unwrap_or(false) {
+                        return Ok(false);
+                    }
+                    session.TryPauseAsync()
+                } else {
+                    if !controls.IsPlayEnabled().unwrap_or(false) {
+                        return Ok(false);
+                    }
+                    session.TryPlayAsync()
+                }
+            }
+        }
+        "next" => {
+            if !controls.IsNextEnabled().unwrap_or(false) {
+                return Ok(false);
+            }
+            session.TrySkipNextAsync()
+        }
+        "previous" => {
+            if !controls.IsPreviousEnabled().unwrap_or(false) {
+                return Ok(false);
+            }
+            session.TrySkipPreviousAsync()
+        }
         _ => return Err("Unsupported media command.".to_string()),
     }
     .map_err(|error| error.to_string())?;
