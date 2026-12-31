@@ -8,10 +8,10 @@ type DeliveryMode = "broadcast" | "silent";
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
 
-async function resizeIsland(expanded: boolean) {
+async function resizeIsland(expanded: boolean, docked = false) {
   if (!isTauri()) return;
   const win = getCurrentWindow();
-  const size = expanded ? expandedSize : compactSize;
+  const size = docked ? { width: 76, height: 5 } : expanded ? expandedSize : compactSize;
   const monitor = await win.currentMonitor();
   if (monitor) {
     const scale = monitor.scaleFactor;
@@ -37,11 +37,14 @@ export default function App() {
   const setOpen = useCallback(async (next: boolean) => {
     setExpanded(next);
     if (next) setTab("system");
-    try { await resizeIsland(next); } catch { /* Browser preview or unavailable monitor. */ }
+    try { await resizeIsland(next, immersive && !revealed); } catch { /* Browser preview or unavailable monitor. */ }
   }, []);
 
   useEffect(() => {
-    void resizeIsland(false);
+    void resizeIsland(expanded, immersive && !revealed);
+  }, [expanded, immersive, revealed]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") void setOpen(false);
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
@@ -79,7 +82,7 @@ export default function App() {
     const next = !immersive;
     setImmersive(next);
     setRevealed(false);
-    if (!next) await setOpen(false);
+    if (next) setExpanded(false);
   };
 
   const showIsland = expanded || !immersive || revealed;
