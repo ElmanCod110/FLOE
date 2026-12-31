@@ -48,6 +48,7 @@ pub fn run() {
             events::list_events,
             events::clear_events,
             media::get_media_snapshot,
+            media::get_media_artwork,
             media::control_media
         ])
         .run(tauri::generate_context!())
