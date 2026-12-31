@@ -14,6 +14,16 @@ pub fn get_snapshot(
 }
 
 #[tauri::command]
+pub fn acknowledge_events(
+    state: State<'_, Arc<Mutex<EventEngine>>>,
+    event_ids: Vec<String>,
+) -> Result<(), String> {
+    let mut engine = state.lock().map_err(|_| "Event engine is unavailable".to_string())?;
+    engine.acknowledge_events(&event_ids);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn list_events(
     state: State<'_, Arc<Mutex<EventEngine>>>,
 ) -> Result<Vec<FloeEvent>, String> {
