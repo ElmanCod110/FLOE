@@ -43,7 +43,6 @@ pub struct AppState {
     data_file: PathBuf,
     high_cpu_since: Option<Instant>,
     last_cpu_alert: Option<Instant>,
-    cpu_alert_active: bool,
 }
 
 impl AppState {
@@ -63,7 +62,6 @@ impl AppState {
             data_file,
             high_cpu_since: None,
             last_cpu_alert: None,
-            cpu_alert_active: false,
         }
     }
 
@@ -107,13 +105,11 @@ pub fn sample_cpu(state: State<'_, Mutex<AppState>>) -> Result<CpuSample, String
             state.events.insert(0, created.clone());
             state.events.truncate(MAX_EVENTS);
             state.last_cpu_alert = Some(now);
-            state.cpu_alert_active = true;
             state.persist()?;
             event = Some(created);
         }
     } else if usage < CPU_RECOVERY_THRESHOLD {
         state.high_cpu_since = None;
-        state.cpu_alert_active = false;
     }
 
     Ok(CpuSample { usage, event })
