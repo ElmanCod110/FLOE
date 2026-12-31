@@ -10,7 +10,7 @@ pub struct MediaSnapshot {
     pub album: Option<String>,
     pub source: Option<String>,
     pub status: Option<String>,
-    pub artwork: Option<String>,
+    pub track_id: Option<String>,
     pub can_toggle: bool,
     pub can_next: bool,
     pub can_previous: bool,
@@ -21,6 +21,13 @@ pub async fn get_media_snapshot() -> Result<MediaSnapshot, String> {
     tauri::async_runtime::spawn_blocking(read_media_snapshot)
         .await
         .map_err(|error| format!("Media worker failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn get_media_artwork(track_id: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_media_artwork(&track_id))
+        .await
+        .map_err(|error| format!("Media artwork worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -64,14 +71,12 @@ fn read_media_snapshot() -> Result<MediaSnapshot, String> {
     let album = non_empty(properties.AlbumTitle().map_err(|error| error.to_string())?.to_string());
     let source = non_empty(session.SourceAppUserModelId().map_err(|error| error.to_string())?.to_string());
 
-    let cache_key = format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+    let cache_key = media_cache_key(
         source.as_deref().unwrap_or_default(),
         title.as_deref().unwrap_or_default(),
         artist.as_deref().unwrap_or_default(),
-        album.as_deref().unwrap_or_default()
+        album.as_deref().unwrap_or_default(),
     );
-    let artwork = cached_artwork(&cache_key, || read_artwork(&properties));
 
     let status = if status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
         "playing"
@@ -91,13 +96,52 @@ fn read_media_snapshot() -> Result<MediaSnapshot, String> {
         album,
         source,
         status: Some(status.to_string()),
-        artwork,
+        track_id: Some(cache_key),
         can_toggle: controls.IsPlayPauseToggleEnabled().unwrap_or(false)
             || controls.IsPlayEnabled().unwrap_or(false)
             || controls.IsPauseEnabled().unwrap_or(false),
         can_next: controls.IsNextEnabled().unwrap_or(false),
         can_previous: controls.IsPreviousEnabled().unwrap_or(false),
     })
+}
+
+#[cfg(windows)]
+fn read_media_artwork(expected_track_id: &str) -> Result<Option<String>, String> {
+    use windows::{
+        core::init_mta,
+        Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+    };
+
+    init_mta().map_err(|error| error.to_string())?;
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .map_err(|error| error.to_string())?
+        .get()
+        .map_err(|error| error.to_string())?;
+    let session = manager
+        .GetCurrentSession()
+        .map_err(|_| "There is no active media session.".to_string())?;
+    let properties = session
+        .TryGetMediaPropertiesAsync()
+        .map_err(|error| error.to_string())?
+        .get()
+        .map_err(|error| error.to_string())?;
+
+    let source = session.SourceAppUserModelId().map_err(|error| error.to_string())?.to_string();
+    let title = properties.Title().map_err(|error| error.to_string())?.to_string();
+    let artist = properties.Artist().map_err(|error| error.to_string())?.to_string();
+    let album = properties.AlbumTitle().map_err(|error| error.to_string())?.to_string();
+    let current_track_id = media_cache_key(&source, &title, &artist, &album);
+
+    if current_track_id != expected_track_id {
+        return Ok(None);
+    }
+
+    Ok(cached_artwork(&current_track_id, || read_artwork(&properties)))
+}
+
+#[cfg(windows)]
+fn media_cache_key(source: &str, title: &str, artist: &str, album: &str) -> String {
+    format!("{source}\u{1f}{title}\u{1f}{artist}\u{1f}{album}")
 }
 
 #[cfg(windows)]
@@ -208,6 +252,11 @@ fn non_empty(value: String) -> Option<String> {
 #[cfg(not(windows))]
 fn read_media_snapshot() -> Result<MediaSnapshot, String> {
     Ok(MediaSnapshot::default())
+}
+
+#[cfg(not(windows))]
+fn read_media_artwork(_track_id: &str) -> Result<Option<String>, String> {
+    Ok(None)
 }
 
 #[cfg(not(windows))]
