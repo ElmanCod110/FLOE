@@ -1,5 +1,6 @@
 mod event_core;
 mod events;
+mod media;
 
 use event_core::{cpu::CpuMonitor, engine::EventEngine};
 use std::{
@@ -45,7 +46,10 @@ pub fn run() {
             events::acknowledge_events,
             events::acknowledge_errors,
             events::list_events,
-            events::clear_events
+            events::clear_events,
+            media::get_media_snapshot,
+            media::get_media_artwork,
+            media::control_media
         ])
         .run(tauri::generate_context!())
         .expect("error while running FLOE");
