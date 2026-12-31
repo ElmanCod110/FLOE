@@ -38,13 +38,19 @@ pub async fn control_media(action: String) -> Result<bool, String> {
 }
 
 #[cfg(windows)]
+fn ensure_mta() -> Result<(), String> {
+    static MTA: OnceLock<Result<(), String>> = OnceLock::new();
+    MTA.get_or_init(|| windows::core::init_mta().map_err(|error| error.to_string()))
+        .clone()
+}
+
+#[cfg(windows)]
 fn read_media_snapshot() -> Result<MediaSnapshot, String> {
     use windows::{
-        core::init_mta,
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    init_mta().map_err(|error| error.to_string())?;
+    ensure_mta()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
         .get()
@@ -108,11 +114,10 @@ fn read_media_snapshot() -> Result<MediaSnapshot, String> {
 #[cfg(windows)]
 fn read_media_artwork(expected_track_id: &str) -> Result<Option<String>, String> {
     use windows::{
-        core::init_mta,
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    init_mta().map_err(|error| error.to_string())?;
+    ensure_mta()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
         .get()
@@ -147,11 +152,10 @@ fn media_cache_key(source: &str, title: &str, artist: &str, album: &str) -> Stri
 #[cfg(windows)]
 fn send_media_command(action: &str) -> Result<bool, String> {
     use windows::{
-        core::init_mta,
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    init_mta().map_err(|error| error.to_string())?;
+    ensure_mta()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
         .get()
