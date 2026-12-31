@@ -14,9 +14,9 @@ concurrency:
 
 jobs:
   build-windows:
-    name: Build Windows installer
+    name: Build Windows installers
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -42,9 +42,24 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "FLOE ${{ github.ref_name }}"
           releaseBody: |
-            Windows installer for FLOE.
+            Windows installers for FLOE.
 
-            This is an initial foundation release. Some integrations described in the project roadmap are not included yet.
+            NSIS is the standard installer. The MSIX package is an experimental, self-signed build for testing package-identity integrations. Its certificate must be trusted manually. Media-session controls are not included yet.
           releaseDraft: true
           prerelease: false
-          args: --bundles nsis
+          args: --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Build and sign the companion MSIX package
+        shell: pwsh
+        run: ./packaging/msix/build-msix.ps1 -ExecutablePath "src-tauri/target/x86_64-pc-windows-msvc/release/floe.exe" -OutputDirectory "src-tauri/target/msix"
+
+      - name: Attach MSIX package and test certificate to the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = Get-ChildItem "src-tauri/target/msix" -File
+          if ($assets.Count -lt 2) {
+            throw "Expected the MSIX package and its test certificate."
+          }
+          gh release upload "$env:GITHUB_REF_NAME" $assets.FullName --clobber

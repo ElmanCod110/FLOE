@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,3 +32,8 @@ jobs:
         run: npm run build
       - name: Check Rust host code
         run: cargo check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Build Windows executable for MSIX validation
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --target x86_64-pc-windows-msvc
+      - name: Create and cryptographically inspect a test-signed MSIX package
+        shell: pwsh
+        run: ./packaging/msix/build-msix.ps1 -ExecutablePath "src-tauri/target/x86_64-pc-windows-msvc/release/floe.exe" -OutputDirectory "$env:RUNNER_TEMP\floe-msix-validation"
