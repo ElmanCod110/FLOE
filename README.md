@@ -44,4 +44,4 @@ Run the frontend checks with npm run check and npm run build.
 
 ## CI
 
-The Windows workflow runs for pull requests targeting main and on manual dispatch. It is not triggered by every push. It also builds and signs a temporary MSIX package to validate the manifest and packaging script.
+The Windows workflow runs for pull requests targeting main and on manual dispatch. It is not triggered by every push. It also builds a temporary MSIX package and checks its embedded CMS signature and signer identity. CI does not modify certificate stores or claim Windows trust-chain/deployment validation.
