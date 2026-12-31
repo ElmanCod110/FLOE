@@ -82,13 +82,18 @@ export default function App() {
       if (!isTauri()) return;
       try {
         const history = await invoke<FloeEvent[]>("list_events");
-        if (active) setEvents(history);
+        if (active) {
+          setEvents(current => [
+            ...current,
+            ...history.filter(item => !current.some(existing => existing.id === item.id)),
+          ].slice(0, 100));
+        }
       } catch {
         if (active) setEventError("Event history could not be loaded.");
       }
     };
 
-    const sample = async () => {
+    const refreshSnapshot = async () => {
       if (!isTauri()) return;
       try {
         const result = await invoke<EventSnapshot>("get_snapshot");
@@ -118,8 +123,8 @@ export default function App() {
     };
 
     void loadEvents();
-    void sample();
-    const timer = window.setInterval(sample, 2500);
+    void refreshSnapshot();
+    const timer = window.setInterval(refreshSnapshot, 2500);
     return () => { active = false; window.clearInterval(timer); };
   }, [mode, immersive]);
 
