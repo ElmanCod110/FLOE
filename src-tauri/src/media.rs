@@ -38,10 +38,25 @@ pub async fn control_media(action: String) -> Result<bool, String> {
 }
 
 #[cfg(windows)]
-fn ensure_mta() -> Result<(), String> {
-    static MTA: OnceLock<Result<(), String>> = OnceLock::new();
-    MTA.get_or_init(|| windows::core::init_mta().map_err(|error| error.to_string()))
-        .clone()
+struct ComApartment;
+
+#[cfg(windows)]
+impl ComApartment {
+    fn initialize() -> Result<Self, String> {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .map_err(|error| format!("COM MTA initialization failed: {error}"))?;
+        Ok(Self)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::Com::CoUninitialize() };
+    }
 }
 
 #[cfg(windows)]
@@ -50,10 +65,10 @@ fn read_media_snapshot() -> Result<MediaSnapshot, String> {
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    ensure_mta()?;
+    let _apartment = ComApartment::initialize()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
-        .get()
+        .join()
         .map_err(|error| error.to_string())?;
 
     let session = match manager.GetCurrentSession() {
@@ -64,7 +79,7 @@ fn read_media_snapshot() -> Result<MediaSnapshot, String> {
     let properties = session
         .TryGetMediaPropertiesAsync()
         .map_err(|error| error.to_string())?
-        .get()
+        .join()
         .map_err(|error| error.to_string())?;
     let playback = session
         .GetPlaybackInfo()
@@ -117,10 +132,10 @@ fn read_media_artwork(expected_track_id: &str) -> Result<Option<String>, String>
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    ensure_mta()?;
+    let _apartment = ComApartment::initialize()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
-        .get()
+        .join()
         .map_err(|error| error.to_string())?;
     let session = manager
         .GetCurrentSession()
@@ -128,7 +143,7 @@ fn read_media_artwork(expected_track_id: &str) -> Result<Option<String>, String>
     let properties = session
         .TryGetMediaPropertiesAsync()
         .map_err(|error| error.to_string())?
-        .get()
+        .join()
         .map_err(|error| error.to_string())?;
 
     let source = session.SourceAppUserModelId().map_err(|error| error.to_string())?.to_string();
@@ -155,10 +170,10 @@ fn send_media_command(action: &str) -> Result<bool, String> {
         Media::Control::GlobalSystemMediaTransportControlsSessionManager,
     };
 
-    ensure_mta()?;
+    let _apartment = ComApartment::initialize()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .map_err(|error| error.to_string())?
-        .get()
+        .join()
         .map_err(|error| error.to_string())?;
     let session = manager
         .GetCurrentSession()
@@ -201,7 +216,7 @@ fn send_media_command(action: &str) -> Result<bool, String> {
     }
     .map_err(|error| error.to_string())?;
 
-    operation.get().map_err(|error| error.to_string())
+    operation.join().map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]
@@ -211,7 +226,7 @@ fn read_artwork(
     use windows::Storage::Streams::DataReader;
 
     let thumbnail = properties.Thumbnail().ok()?;
-    let stream = thumbnail.OpenReadAsync().ok()?.get().ok()?;
+    let stream = thumbnail.OpenReadAsync().ok()?.join().ok()?;
     let size = stream.Size().ok()?;
     if size == 0 || size > 4 * 1024 * 1024 {
         return None;
@@ -219,7 +234,7 @@ fn read_artwork(
 
     let input = stream.GetInputStreamAt(0).ok()?;
     let reader = DataReader::CreateDataReader(&input).ok()?;
-    reader.LoadAsync(size as u32).ok()?.get().ok()?;
+    reader.LoadAsync(size as u32).ok()?.join().ok()?;
 
     let mut bytes = vec![0_u8; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
