@@ -25,7 +25,8 @@ The automated MSIX build is signed with a per-build, self-signed development cer
 
 ```powershell
 Import-Certificate -FilePath .\FLOE-MSIX-Test-Certificate.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
-Add-AppxPackage -Path .\FLOE_0.1.0.0_x64.msix
+$package = Get-ChildItem -Filter 'FLOE_*_x64.msix' | Select-Object -First 1
+Add-AppxPackage -Path $package.FullName
 ```
 
 Use the exact MSIX filename attached to the release. The test certificate is not a production signing identity and should only be trusted when obtained alongside a FLOE test package. A production MSIX release will require a stable publisher identity and a trusted code-signing certificate.
