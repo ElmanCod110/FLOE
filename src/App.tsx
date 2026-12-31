@@ -242,7 +242,7 @@ export default function App() {
   const showIsland = expanded || !immersive || revealed;
   const hasMedia = Boolean(media.title || media.artist);
   const mediaLabel = media.title || "No media playing";
-  const playerName = media.source?.split(/[!.]/).filter(Boolean).pop() || "Media session";
+  const playerName = media.source?.split("!").filter(Boolean).pop() || "Media session";
 
   return (
     <main className={`floe-root ${immersive ? "is-immersive" : ""} ${showIsland ? "is-visible" : "is-hidden"}`}>
