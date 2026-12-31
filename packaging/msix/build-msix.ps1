@@ -142,8 +142,6 @@ try {
         $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
         $notAfter = $notBefore.AddYears(5)
         $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
-    } finally {
-        $rsa.Dispose()
     }
 
     $plainPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
@@ -153,6 +151,8 @@ try {
     $cerBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
     [System.IO.File]::WriteAllBytes($certificatePath, $cerBytes)
     [System.Array]::Clear($cerBytes, 0, $cerBytes.Length)
+    $certificate.Dispose()
+    $rsa.Dispose()
 
     Write-Host "Importing the public test certificate into temporary trust stores..."
     Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\\CurrentUser\\Root" | Out-Null
