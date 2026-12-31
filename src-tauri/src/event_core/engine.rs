@@ -87,12 +87,16 @@ impl EventEngine {
         EventSnapshot {
             metrics: self.metrics.clone(),
             events: self.pending_events.iter().cloned().collect(),
-            errors: self.pending_errors.drain(..).collect(),
+            errors: self.pending_errors.iter().cloned().collect(),
         }
     }
 
     pub fn acknowledge_events(&mut self, event_ids: &[String]) {
         self.pending_events.retain(|event| !event_ids.iter().any(|id| id == &event.id));
+    }
+
+    pub fn acknowledge_errors(&mut self, acknowledged: &[String]) {
+        self.pending_errors.retain(|error| !acknowledged.iter().any(|item| item == error));
     }
 
     pub fn list_events(&self) -> Vec<FloeEvent> {
@@ -196,6 +200,9 @@ mod tests {
         let mut engine = EventEngine::new(path.clone(), vec![Box::new(FailingSource)]);
         engine.poll();
         assert_eq!(engine.snapshot().errors, vec!["source unavailable"]);
+        assert_eq!(engine.snapshot().errors, vec!["source unavailable"]);
+        engine.acknowledge_errors(&["source unavailable".into()]);
+        assert!(engine.snapshot().errors.is_empty());
         fs::remove_dir_all(path.parent().unwrap()).unwrap_or(());
     }
 }
