@@ -21,7 +21,7 @@ The first event source uses a 60-second repeat cooldown and a 75% recovery thres
 
 The NSIS setup executable remains FLOE's standard Windows installer. Tagged release builds also create an experimental x64 MSIX package. The MSIX manifest declares the globalMediaControl capability and full-trust desktop execution so a later implementation can use Windows' packaged-app media-session APIs. This declaration alone does not add media playback detection or controls; those are still future work.
 
-The automated MSIX build is signed with a short-lived, self-signed development certificate. The release includes the matching .cer file for local testing. Before installing the MSIX, trust that certificate for the current user, then install the package:
+The automated MSIX build is signed with a per-build, self-signed development certificate. The release includes the matching .cer file for local testing. Before installing the MSIX, trust that certificate for the current user, then install the package:
 
 ```powershell
 Import-Certificate -FilePath .\FLOE-MSIX-Test-Certificate.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
