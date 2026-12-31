@@ -144,3 +144,10 @@ h1 { font-size: 22px; letter-spacing: -.045em; font-weight: 570; margin: 7px 0 0
 .media-empty p { max-width: 270px; color: #77777f; font-size: 10px; line-height: 1.6; }
 .media-error { margin: 8px 0 0; color: #c0a5a5; font-size: 9px; text-align: center; }
 .media-preview-note { margin: 9px 0 0; color: #626269; font-size: 8px; text-align: center; }
+
+/* Keep the media view inside the island's fixed-height content area. */
+.media-heading { margin-bottom: 12px; }
+.media-card { min-height: 140px; padding: 14px; }
+.media-artwork { width: 112px; height: 112px; flex-basis: 112px; }
+.media-controls { margin: 12px 0 8px; }
+.media-empty { height: 210px; }
