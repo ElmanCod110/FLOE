@@ -10,15 +10,18 @@ const expandedSize = { width: 456, height: 414 };
 
 async function resizeIsland(expanded: boolean, docked = false) {
   if (!isTauri()) return;
+
   const win = getCurrentWindow();
   const size = docked ? { width: 76, height: 5 } : expanded ? expandedSize : compactSize;
   const monitor = await currentMonitor();
+
+  await win.setSize(new LogicalSize(size.width, size.height));
+
   if (monitor) {
     const scale = monitor.scaleFactor;
-    const screenWidth = monitor.size.width / scale;
-    await win.setPosition(new PhysicalPosition(Math.round((screenWidth - size.width) * scale / 2), 0));
+    const x = monitor.position.x + Math.round((monitor.size.width - size.width * scale) / 2);
+    await win.setPosition(new PhysicalPosition(x, monitor.position.y));
   }
-  await win.setSize(new LogicalSize(size.width, size.height));
 }
 
 function readMode(): DeliveryMode {
@@ -34,19 +37,20 @@ export default function App() {
   const [revealed, setRevealed] = useState(false);
   const [lastSample, setLastSample] = useState("Waiting for first sample");
 
-  const setOpen = useCallback(async (next: boolean) => {
+  const setOpen = useCallback((next: boolean) => {
     setExpanded(next);
     if (next) setTab("system");
-    try { await resizeIsland(next, immersive && !revealed); } catch { /* Browser preview or unavailable monitor. */ }
   }, []);
 
   useEffect(() => {
-    void resizeIsland(expanded, immersive && !revealed);
+    void resizeIsland(expanded, immersive && !revealed).catch(() => {
+      // The browser preview has no native window to resize.
+    });
   }, [expanded, immersive, revealed]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") void setOpen(false);
+      if (event.key === "Escape") setOpen(false);
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         setImmersive(value => !value);
       }
@@ -78,7 +82,7 @@ export default function App() {
     localStorage.setItem("floe.delivery-mode", mode);
   }, [mode]);
 
-  const toggleImmersive = async () => {
+  const toggleImmersive = () => {
     const next = !immersive;
     setImmersive(next);
     setRevealed(false);
@@ -96,7 +100,7 @@ export default function App() {
         onMouseLeave={() => { if (immersive && !expanded) setRevealed(false); }}
       >
         {!expanded ? (
-          <button className="collapsed" onClick={() => void setOpen(true)} aria-label="Open FLOE">
+          <button className="collapsed" onClick={() => setOpen(true)} aria-label="Open FLOE">
             <span className="brand-mark"><i /><i /><i /></span>
             <span className="brand-name">FLOE</span>
             <span className="status-dot" />
@@ -114,7 +118,7 @@ export default function App() {
                 <button className={tab === "events" ? "active" : ""} onClick={() => setTab("events")}>Events</button>
                 <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Settings</button>
               </nav>
-              <button className="close" onClick={() => void setOpen(false)} aria-label="Collapse FLOE">×</button>
+              <button className="close" onClick={() => setOpen(false)} aria-label="Collapse FLOE">×</button>
             </header>
 
             <div className="panel-content" key={tab}>
@@ -155,7 +159,7 @@ export default function App() {
                   <h1>Make room.</h1>
                   <div className="setting">
                     <div><strong>Immersive mode</strong><p>Keep FLOE tucked against the top edge.</p></div>
-                    <button className={`switch ${immersive ? "on" : ""}`} onClick={() => void toggleImmersive()} role="switch" aria-checked={immersive}><i /></button>
+                    <button className={`switch ${immersive ? "on" : ""}`} onClick={toggleImmersive} role="switch" aria-checked={immersive}><i /></button>
                   </div>
                   <div className="setting setting-stack">
                     <div><strong>When immersive is active</strong><p>Choose whether important events may interrupt.</p></div>
