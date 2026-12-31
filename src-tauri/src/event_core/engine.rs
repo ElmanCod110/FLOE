@@ -86,9 +86,13 @@ impl EventEngine {
     pub fn snapshot(&mut self) -> EventSnapshot {
         EventSnapshot {
             metrics: self.metrics.clone(),
-            events: self.pending_events.drain(..).collect(),
+            events: self.pending_events.iter().cloned().collect(),
             errors: self.pending_errors.drain(..).collect(),
         }
+    }
+
+    pub fn acknowledge_events(&mut self, event_ids: &[String]) {
+        self.pending_events.retain(|event| !event_ids.iter().any(|id| id == &event.id));
     }
 
     pub fn list_events(&self) -> Vec<FloeEvent> {
@@ -150,6 +154,31 @@ mod tests {
         assert_eq!(snapshot.metrics.get("system.cpu.usage"), Some(&125.0));
         assert_eq!(snapshot.events, vec![event.clone()]);
         assert_eq!(engine.list_events(), vec![event]);
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn snapshots_do_not_consume_events_until_acknowledged() {
+        let path = temp_path();
+        let event = FloeEvent {
+            id: "delivery-1".into(),
+            source: "test.source".into(),
+            title: "Delivery test".into(),
+            description: "Must survive an unacknowledged read".into(),
+            severity: "info".into(),
+            timestamp: 1,
+        };
+        let source = FakeSource {
+            output: Some(SourceOutput { metrics: vec![], events: vec![event.clone()] }),
+        };
+        let mut engine = EventEngine::new(path.clone(), vec![Box::new(source)]);
+        engine.poll();
+
+        assert_eq!(engine.snapshot().events, vec![event.clone()]);
+        assert_eq!(engine.snapshot().events, vec![event.clone()]);
+        engine.acknowledge_events(&["delivery-1".into()]);
+        assert!(engine.snapshot().events.is_empty());
 
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
