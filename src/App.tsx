@@ -117,6 +117,20 @@ export default function App() {
         }
         if (result.errors.length > 0) {
           setEventError(result.errors[0]);
+          try {
+            await invoke("acknowledge_errors", { errors: [result.errors[0]] });
+          } catch {
+            if (active) setEventError("A reported error could not be acknowledged; it will be retried.");
+          }
+        }
+        if (result.events.length > 0) {
+          try {
+            await invoke("acknowledge_events", {
+              eventIds: result.events.map(event => event.id),
+            });
+          } catch {
+            if (active) setEventError("New events could not be acknowledged; they will be retried.");
+          }
         }
       } catch {
         if (active) setLastSample("CPU sample unavailable");

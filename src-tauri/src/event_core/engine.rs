@@ -86,9 +86,17 @@ impl EventEngine {
     pub fn snapshot(&mut self) -> EventSnapshot {
         EventSnapshot {
             metrics: self.metrics.clone(),
-            events: self.pending_events.drain(..).collect(),
-            errors: self.pending_errors.drain(..).collect(),
+            events: self.pending_events.iter().cloned().collect(),
+            errors: self.pending_errors.iter().cloned().collect(),
         }
+    }
+
+    pub fn acknowledge_events(&mut self, event_ids: &[String]) {
+        self.pending_events.retain(|event| !event_ids.iter().any(|id| id == &event.id));
+    }
+
+    pub fn acknowledge_errors(&mut self, acknowledged: &[String]) {
+        self.pending_errors.retain(|error| !acknowledged.iter().any(|item| item == error));
     }
 
     pub fn list_events(&self) -> Vec<FloeEvent> {
@@ -155,6 +163,31 @@ mod tests {
     }
 
     #[test]
+    fn snapshots_do_not_consume_events_until_acknowledged() {
+        let path = temp_path();
+        let event = FloeEvent {
+            id: "delivery-1".into(),
+            source: "test.source".into(),
+            title: "Delivery test".into(),
+            description: "Must survive an unacknowledged read".into(),
+            severity: "info".into(),
+            timestamp: 1,
+        };
+        let source = FakeSource {
+            output: Some(SourceOutput { metrics: vec![], events: vec![event.clone()] }),
+        };
+        let mut engine = EventEngine::new(path.clone(), vec![Box::new(source)]);
+        engine.poll();
+
+        assert_eq!(engine.snapshot().events, vec![event.clone()]);
+        assert_eq!(engine.snapshot().events, vec![event.clone()]);
+        engine.acknowledge_events(&["delivery-1".into()]);
+        assert!(engine.snapshot().events.is_empty());
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn source_errors_are_returned_in_the_next_snapshot() {
         struct FailingSource;
         impl EventSource for FailingSource {
@@ -167,6 +200,9 @@ mod tests {
         let mut engine = EventEngine::new(path.clone(), vec![Box::new(FailingSource)]);
         engine.poll();
         assert_eq!(engine.snapshot().errors, vec!["source unavailable"]);
+        assert_eq!(engine.snapshot().errors, vec!["source unavailable"]);
+        engine.acknowledge_errors(&["source unavailable".into()]);
+        assert!(engine.snapshot().errors.is_empty());
         fs::remove_dir_all(path.parent().unwrap()).unwrap_or(());
     }
 }
