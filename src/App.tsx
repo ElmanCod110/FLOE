@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
 
-type Tab = "system" | "events" | "settings";
+type Tab = "system" | "media" | "events" | "settings";
 type DeliveryMode = "broadcast" | "silent";
 type FloeEvent = {
   id: string;
@@ -13,7 +13,22 @@ type FloeEvent = {
   timestamp: number;
 };
 type EventSnapshot = { metrics: Record<string, number>; events: FloeEvent[]; errors: string[] };
+type MediaSnapshot = {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  source: string | null;
+  status: "playing" | "paused" | "stopped" | "closed" | "changing" | null;
+  artwork: string | null;
+  canToggle: boolean;
+  canNext: boolean;
+  canPrevious: boolean;
+};
 
+const emptyMedia: MediaSnapshot = {
+  title: null, artist: null, album: null, source: null, status: null,
+  artwork: null, canToggle: false, canNext: false, canPrevious: false,
+};
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
 
@@ -52,6 +67,9 @@ export default function App() {
   const [events, setEvents] = useState<FloeEvent[]>([]);
   const [alert, setAlert] = useState<FloeEvent | null>(null);
   const [eventError, setEventError] = useState<string | null>(null);
+  const [media, setMedia] = useState<MediaSnapshot>(emptyMedia);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [mediaBusy, setMediaBusy] = useState(false);
 
   const setOpen = useCallback((next: boolean) => {
     setExpanded(next);
@@ -144,6 +162,25 @@ export default function App() {
   }, [mode, immersive]);
 
   useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    const refreshMedia = async () => {
+      try {
+        const snapshot = await invoke<MediaSnapshot>("get_media_snapshot");
+        if (active) {
+          setMedia(snapshot);
+          setMediaError(null);
+        }
+      } catch {
+        if (active) setMediaError("Media session is unavailable.");
+      }
+    };
+    void refreshMedia();
+    const timer = window.setInterval(refreshMedia, 2200);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem("floe.delivery-mode", mode);
   }, [mode]);
 
@@ -166,7 +203,26 @@ export default function App() {
     }
   };
 
+  const sendMediaCommand = async (action: "toggle" | "next" | "previous") => {
+    if (!isTauri() || mediaBusy) return;
+    setMediaBusy(true);
+    setMediaError(null);
+    try {
+      const accepted = await invoke<boolean>("control_media", { action });
+      if (!accepted) setMediaError("The active player did not accept this command.");
+      const snapshot = await invoke<MediaSnapshot>("get_media_snapshot");
+      setMedia(snapshot);
+    } catch {
+      setMediaError("Could not control the active media session.");
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
   const showIsland = expanded || !immersive || revealed;
+  const hasMedia = Boolean(media.title || media.artist);
+  const mediaLabel = media.title || "No media playing";
+  const playerName = media.source?.split(/[!.]/).filter(Boolean).pop() || "Media session";
 
   return (
     <main className={`floe-root ${immersive ? "is-immersive" : ""} ${showIsland ? "is-visible" : "is-hidden"}`}>
@@ -177,11 +233,28 @@ export default function App() {
         onMouseLeave={() => { if (immersive && !expanded) setRevealed(false); }}
       >
         {!expanded ? (
-          <button className="collapsed" onClick={() => setOpen(true)} aria-label="Open FLOE">
-            <span className="brand-mark"><i /><i /><i /></span>
-            <span className="brand-name">FLOE</span>
-            <span className={alert ? "status-dot alert-dot" : "status-dot"} />
-          </button>
+          <div className={`collapsed ${hasMedia ? "has-media" : ""}`}>
+            {hasMedia ? (
+              <>
+                <button className="compact-media" onClick={() => { setExpanded(true); setTab("media"); }} aria-label="Open media controls">
+                  {media.artwork ? <img src={media.artwork} alt="" /> : <span className="compact-art-fallback">♫</span>}
+                  <span className="compact-track"><strong>{mediaLabel}</strong><small>{media.artist || playerName}</small></span>
+                </button>
+                <button
+                  className="compact-control"
+                  onClick={() => void sendMediaCommand("toggle")}
+                  disabled={!media.canToggle || mediaBusy}
+                  aria-label={media.status === "playing" ? "Pause" : "Play"}
+                >{media.status === "playing" ? "Ⅱ" : "▶"}</button>
+              </>
+            ) : (
+              <button className="collapsed-brand" onClick={() => setOpen(true)} aria-label="Open FLOE">
+                <span className="brand-mark"><i /><i /><i /></span>
+                <span className="brand-name">FLOE</span>
+                <span className={alert ? "status-dot alert-dot" : "status-dot"} />
+              </button>
+            )}
+          </div>
         ) : (
           <>
             <header className="panel-header">
@@ -192,6 +265,7 @@ export default function App() {
               </div>
               <nav className="tabs" aria-label="FLOE sections">
                 <button className={tab === "system" ? "active" : ""} onClick={() => setTab("system")}>System</button>
+                <button className={tab === "media" ? "active" : ""} onClick={() => setTab("media")}>Media</button>
                 <button className={tab === "events" ? "active" : ""} onClick={() => setTab("events")}>Events{events.length > 0 && <span className="tab-count">{events.length}</span>}</button>
                 <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Settings</button>
               </nav>
@@ -218,6 +292,43 @@ export default function App() {
                     </div>
                   </article>
                   <div className="note-row"><span className="note-icon">i</span><p>FLOE watches for sustained system pressure and keeps important events in a local journal.</p></div>
+                </section>
+              )}
+
+              {tab === "media" && (
+                <section className="media-view">
+                  <div className="media-heading">
+                    <div><span className="eyebrow">NOW PLAYING</span><h1>{hasMedia ? "Stay in the moment." : "Nothing playing."}</h1></div>
+                    <span className="live-indicator"><i /> {isTauri() ? "LIVE" : "PREVIEW"}</span>
+                  </div>
+                  {hasMedia ? (
+                    <>
+                      <article className="media-card">
+                        {media.artwork ? <img className="media-artwork" src={media.artwork} alt="Album artwork" /> : <div className="media-artwork media-artwork-empty">♫</div>}
+                        <div className="media-copy">
+                          <strong title={media.title || ""}>{media.title || "Unknown track"}</strong>
+                          <span>{media.artist || "Unknown artist"}</span>
+                          {media.album && <small>{media.album}</small>}
+                          <em>{media.status === "playing" ? "PLAYING" : media.status === "paused" ? "PAUSED" : (media.status || "READY").toUpperCase()}</em>
+                        </div>
+                      </article>
+                      <div className="media-controls">
+                        <button onClick={() => void sendMediaCommand("previous")} disabled={!media.canPrevious || mediaBusy} aria-label="Previous track">|◀</button>
+                        <button className="media-play" onClick={() => void sendMediaCommand("toggle")} disabled={!media.canToggle || mediaBusy} aria-label={media.status === "playing" ? "Pause" : "Play"}>{media.status === "playing" ? "Ⅱ" : "▶"}</button>
+                        <button onClick={() => void sendMediaCommand("next")} disabled={!media.canNext || mediaBusy} aria-label="Next track">▶|</button>
+                      </div>
+                      <div className="media-source"><span>{playerName}</span><span>WINDOWS MEDIA SESSION</span></div>
+                    </>
+                  ) : (
+                    <div className="media-empty">
+                      <span className="media-empty-icon">♫</span>
+                      <strong>No active media session</strong>
+                      <p>Start playback in a supported app. FLOE will pick up the active Windows media session automatically.</p>
+                    </div>
+                  )}
+                  {mediaError && <p className="media-error">{mediaError}</p>}
+                  {!isTauri() && <p className="media-preview-note">Native media controls appear in the Windows app.</p>}
+                  {mediaError && !hasMedia && <p className="media-error">{mediaError}</p>}
                 </section>
               )}
 
