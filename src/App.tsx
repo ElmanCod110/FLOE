@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
 
 type Tab = "system" | "events" | "settings";
 type DeliveryMode = "broadcast" | "silent";
@@ -12,13 +12,13 @@ async function resizeIsland(expanded: boolean, docked = false) {
   if (!isTauri()) return;
   const win = getCurrentWindow();
   const size = docked ? { width: 76, height: 5 } : expanded ? expandedSize : compactSize;
-  const monitor = await win.currentMonitor();
+  const monitor = await currentMonitor();
   if (monitor) {
     const scale = monitor.scaleFactor;
     const screenWidth = monitor.size.width / scale;
-    await win.setPosition({ type: "Physical", x: Math.round((screenWidth - size.width) * scale / 2), y: 0 });
+    await win.setPosition(new PhysicalPosition(Math.round((screenWidth - size.width) * scale / 2), 0));
   }
-  await win.setSize({ type: "Logical", ...size });
+  await win.setSize(new LogicalSize(size.width, size.height));
 }
 
 function readMode(): DeliveryMode {
