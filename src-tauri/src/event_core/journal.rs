@@ -1,6 +1,6 @@
 use super::model::FloeEvent;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Path, PathBuf}};
+use std::{fs, path::PathBuf};
 
 const MAX_EVENTS: usize = 100;
 
@@ -23,8 +23,11 @@ impl EventJournal {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(format!("Cannot read event history: {error}")),
         };
-
         Ok(Self { path, events })
+    }
+
+    pub fn empty(path: PathBuf) -> Self {
+        Self { path, events: Vec::new() }
     }
 
     pub fn list(&self) -> Vec<FloeEvent> {
@@ -61,23 +64,9 @@ impl EventJournal {
 
         let payload = serde_json::to_string_pretty(&EventFile { events: self.events.clone() })
             .map_err(|error| format!("Cannot encode event history: {error}"))?;
-        let temporary = temporary_path(&self.path);
-        fs::write(&temporary, payload)
-            .map_err(|error| format!("Cannot write event history: {error}"))?;
-        fs::rename(&temporary, &self.path)
-            .map_err(|error| format!("Cannot replace event history: {error}"))
+        fs::write(&self.path, payload)
+            .map_err(|error| format!("Cannot save event history: {error}"))
     }
-
-    #[cfg(test)]
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-fn temporary_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    path.with_file_name(name)
 }
 
 #[cfg(test)]
