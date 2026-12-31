@@ -1,6 +1,6 @@
 use super::{
     model::FloeEvent,
-    source::{EventSource, SourceOutput},
+    source::{EventSource, MetricSample, SourceOutput},
 };
 use std::{
     sync::atomic::{AtomicU64, Ordering},
@@ -60,7 +60,7 @@ impl CpuMonitor {
             self.high_cpu_since = None;
         }
 
-        SourceOutput { cpu_usage: Some(usage), events }
+        SourceOutput { metrics: vec![MetricSample { key: "system.cpu.usage".into(), value: usage }], events }
     }
 }
 
