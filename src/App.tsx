@@ -19,7 +19,7 @@ type MediaSnapshot = {
   album: string | null;
   source: string | null;
   status: "playing" | "paused" | "stopped" | "closed" | "changing" | null;
-  artwork: string | null;
+  trackId: string | null;
   canToggle: boolean;
   canNext: boolean;
   canPrevious: boolean;
@@ -27,7 +27,7 @@ type MediaSnapshot = {
 
 const emptyMedia: MediaSnapshot = {
   title: null, artist: null, album: null, source: null, status: null,
-  artwork: null, canToggle: false, canNext: false, canPrevious: false,
+  trackId: null, canToggle: false, canNext: false, canPrevious: false,
 };
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
@@ -68,6 +68,7 @@ export default function App() {
   const [alert, setAlert] = useState<FloeEvent | null>(null);
   const [eventError, setEventError] = useState<string | null>(null);
   const [media, setMedia] = useState<MediaSnapshot>(emptyMedia);
+  const [mediaArtwork, setMediaArtwork] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [mediaBusy, setMediaBusy] = useState(false);
 
@@ -165,6 +166,7 @@ export default function App() {
     if (!isTauri()) return;
     let active = true;
     let refreshing = false;
+    let lastTrackId: string | null | undefined = undefined;
     const refreshMedia = async () => {
       if (refreshing) return;
       refreshing = true;
@@ -173,6 +175,19 @@ export default function App() {
         if (active) {
           setMedia(snapshot);
           setMediaError(null);
+          if (snapshot.trackId !== lastTrackId) {
+            lastTrackId = snapshot.trackId;
+            setMediaArtwork(null);
+            if (snapshot.trackId) {
+              void invoke<string | null>("get_media_artwork", { trackId: snapshot.trackId })
+                .then(artwork => {
+                  if (active && lastTrackId === snapshot.trackId) setMediaArtwork(artwork);
+                })
+                .catch(() => {
+                  if (active && lastTrackId === snapshot.trackId) setMediaArtwork(null);
+                });
+            }
+          }
         }
       } catch {
         if (active) setMediaError("Media session is unavailable.");
@@ -242,7 +257,7 @@ export default function App() {
             {hasMedia ? (
               <>
                 <button className="compact-media" onClick={() => { setExpanded(true); setTab("media"); }} aria-label="Open media controls">
-                  {media.artwork ? <img src={media.artwork} alt="" /> : <span className="compact-art-fallback">♫</span>}
+                  {mediaArtwork ? <img src={mediaArtwork} alt="" /> : <span className="compact-art-fallback">♫</span>}
                   <span className="compact-track"><strong>{mediaLabel}</strong><small>{media.artist || playerName}</small></span>
                 </button>
                 <button
@@ -309,7 +324,7 @@ export default function App() {
                   {hasMedia ? (
                     <>
                       <article className="media-card">
-                        {media.artwork ? <img className="media-artwork" src={media.artwork} alt="Album artwork" /> : <div className="media-artwork media-artwork-empty">♫</div>}
+                        {mediaArtwork ? <img className="media-artwork" src={mediaArtwork} alt="Album artwork" /> : <div className="media-artwork media-artwork-empty">♫</div>}
                         <div className="media-copy">
                           <strong title={media.title || ""}>{media.title || "Unknown track"}</strong>
                           <span>{media.artist || "Unknown artist"}</span>
