@@ -11,11 +11,24 @@ The first foundation release focuses on the desktop shell and interaction model:
 - Live CPU sampling through the native Rust layer.
 - Manual Immersive mode with a minimal top-edge presence and hover-to-reveal behavior.
 - Silent and Broadcast presentation preferences, stored locally; both modes keep collecting events.
-- A lightweight Windows validation workflow that runs on pull requests and manual dispatch only.
+- Windows validation for the frontend, native Rust code, and the experimental MSIX packaging path.
 
 This release deliberately does not pretend that unsupported integrations are live. The event journal currently records sustained high-CPU activity (85% or more for at least 10 seconds), stores up to 100 entries in the user's application data directory, and supports clearing the local history. Silent suppresses presentation only; it does not stop collection or erase events. Media session integration, Windows notification ingestion, download tracking, automatic game detection, and system-wide quick actions remain future integrations.
 
 The first event source uses a 60-second repeat cooldown and a 75% recovery threshold. These are initial internal defaults, not user-configurable settings yet.
+
+## Windows packages
+
+The NSIS setup executable remains FLOE's standard Windows installer. Tagged release builds also create an experimental x64 MSIX package. The MSIX manifest declares the globalMediaControl capability and full-trust desktop execution so a later implementation can use Windows' packaged-app media-session APIs. This declaration alone does not add media playback detection or controls; those are still future work.
+
+The automated MSIX build is signed with a short-lived, self-signed development certificate. The release includes the matching .cer file for local testing. Before installing the MSIX, trust that certificate for the current user, then install the package:
+
+```powershell
+Import-Certificate -FilePath .\FLOE-MSIX-Test-Certificate.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
+Add-AppxPackage -Path .\FLOE_0.1.0.0_x64.msix
+```
+
+Use the exact MSIX filename attached to the release. The test certificate is not a production signing identity and should only be trusted when obtained alongside a FLOE test package. A production MSIX release will require a stable publisher identity and a trusted code-signing certificate.
 
 ## Development
 
@@ -26,8 +39,8 @@ npm install
 npm run tauri dev
 ```
 
-Run the frontend checks with `npm run check` and `npm run build`.
+Run the frontend checks with npm run check and npm run build.
 
 ## CI
 
-The Windows workflow runs for pull requests targeting `main` and on manual dispatch. It is not triggered by every push.
+The Windows workflow runs for pull requests targeting main and on manual dispatch. It is not triggered by every push. It also builds and signs a temporary MSIX package to validate the manifest and packaging script.
