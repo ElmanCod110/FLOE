@@ -10,10 +10,3 @@ pub struct FloeEvent {
     pub severity: String,
     pub timestamp: u64,
 }
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CpuSample {
-    pub usage: f32,
-    pub event: Option<FloeEvent>,
-}
