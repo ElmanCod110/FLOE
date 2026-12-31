@@ -3,14 +3,14 @@ use super::{
     model::FloeEvent,
     source::{EventSource, SourceOutput},
 };
-use std::{collections::VecDeque, fs, path::PathBuf};
+use std::{collections::{BTreeMap, VecDeque}, fs, path::PathBuf};
 
 const MAX_PENDING_EVENTS: usize = 100;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventSnapshot {
-    pub usage: Option<f32>,
+    pub metrics: BTreeMap<String, f32>,
     pub events: Vec<FloeEvent>,
     pub errors: Vec<String>,
 }
@@ -18,7 +18,7 @@ pub struct EventSnapshot {
 pub struct EventEngine {
     sources: Vec<Box<dyn EventSource>>,
     journal: EventJournal,
-    cpu_usage: Option<f32>,
+    metrics: BTreeMap<String, f32>,
     pending_events: VecDeque<FloeEvent>,
     pending_errors: VecDeque<String>,
 }
@@ -46,7 +46,7 @@ impl EventEngine {
         Self {
             sources,
             journal,
-            cpu_usage: None,
+            metrics: BTreeMap::new(),
             pending_events: VecDeque::new(),
             pending_errors,
         }
@@ -57,10 +57,10 @@ impl EventEngine {
 
         for source in &mut self.sources {
             match source.collect() {
-                Ok(SourceOutput { cpu_usage, events }) => {
-                    if let Some(usage) = cpu_usage {
-                        if usage.is_finite() {
-                            self.cpu_usage = Some(usage.clamp(0.0, 100.0));
+                Ok(SourceOutput { metrics, events }) => {
+                    for metric in metrics {
+                        if metric.value.is_finite() {
+                            self.metrics.insert(metric.key, metric.value);
                         }
                     }
 
@@ -85,7 +85,7 @@ impl EventEngine {
 
     pub fn snapshot(&mut self) -> EventSnapshot {
         EventSnapshot {
-            usage: self.cpu_usage,
+            metrics: self.metrics.clone(),
             events: self.pending_events.drain(..).collect(),
             errors: self.pending_errors.drain(..).collect(),
         }
@@ -141,13 +141,13 @@ mod tests {
             timestamp: 1,
         };
         let source = FakeSource {
-            output: Some(SourceOutput { cpu_usage: Some(125.0), events: vec![event.clone()] }),
+            output: Some(SourceOutput { metrics: vec![super::super::source::MetricSample { key: "system.cpu.usage".into(), value: 125.0 }], events: vec![event.clone()] }),
         };
         let mut engine = EventEngine::new(path.clone(), vec![Box::new(source)]);
 
         engine.poll();
         let snapshot = engine.snapshot();
-        assert_eq!(snapshot.usage, Some(100.0));
+        assert_eq!(snapshot.metrics.get("system.cpu.usage"), Some(&125.0));
         assert_eq!(snapshot.events, vec![event.clone()]);
         assert_eq!(engine.list_events(), vec![event]);
 
