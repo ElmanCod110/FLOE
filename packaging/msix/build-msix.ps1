@@ -60,6 +60,7 @@ $publisher = "CN=FLOE Development"
 $certificate = $null
 $trustedRoot = $false
 $trustedPeople = $false
+$certificateThumbprint = $null
 $pfxPath = Join-Path $stage "floe-test-signing.pfx"
 $certificatePath = Join-Path $resolvedOutput "FLOE-MSIX-Test-Certificate.cer"
 $packagePath = Join-Path $resolvedOutput "FLOE_$($packageVersion)_x64.msix"
@@ -151,11 +152,32 @@ try {
     [System.Array]::Clear($cerBytes, 0, $cerBytes.Length)
     $rsa.Dispose()
 
-    Write-Host "Importing the public test certificate into temporary trust stores..."
-    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\\CurrentUser\\Root" | Out-Null
-    $trustedRoot = $true
-    Import-Certificate -FilePath $certificatePath -CertStoreLocation "Cert:\\CurrentUser\\TrustedPeople" | Out-Null
-    $trustedPeople = $true
+    $certificateThumbprint = $certificate.Thumbprint
+    Write-Host "Adding the public test certificate to the temporary CurrentUser Root store..."
+    $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::Root,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
+    )
+    try {
+        $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $rootStore.Add($certificate)
+        $trustedRoot = $true
+    } finally {
+        $rootStore.Close()
+    }
+
+    Write-Host "Adding the public test certificate to the temporary CurrentUser TrustedPeople store..."
+    $peopleStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
+    )
+    try {
+        $peopleStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $peopleStore.Add($certificate)
+        $trustedPeople = $true
+    } finally {
+        $peopleStore.Close()
+    }
 
     Write-Host "Signing MSIX with a temporary test certificate..."
     & $signTool.FullName sign /fd SHA256 /f $pfxPath /p $plainPassword $packagePath
