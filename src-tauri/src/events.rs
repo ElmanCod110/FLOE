@@ -9,7 +9,6 @@ use sysinfo::System;
 use tauri::State;
 
 const CPU_ALERT_THRESHOLD: f32 = 85.0;
-const CPU_RECOVERY_THRESHOLD: f32 = 75.0;
 const CPU_SUSTAINED_FOR: Duration = Duration::from_secs(10);
 const CPU_ALERT_COOLDOWN: Duration = Duration::from_secs(60);
 const MAX_EVENTS: usize = 100;
@@ -105,10 +104,11 @@ pub fn sample_cpu(state: State<'_, Mutex<AppState>>) -> Result<CpuSample, String
             state.events.insert(0, created.clone());
             state.events.truncate(MAX_EVENTS);
             state.last_cpu_alert = Some(now);
+            state.high_cpu_since = None;
             state.persist()?;
             event = Some(created);
         }
-    } else if usage < CPU_RECOVERY_THRESHOLD {
+    } else {
         state.high_cpu_since = None;
     }
 
