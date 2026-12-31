@@ -1,4 +1,7 @@
-use super::model::{CpuSample, FloeEvent};
+use super::{
+    model::FloeEvent,
+    source::{EventSource, SourceOutput},
+};
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -23,11 +26,11 @@ impl CpuMonitor {
         Self { system, high_cpu_since: None, last_cpu_alert: None }
     }
 
-    pub fn sample(&mut self) -> CpuSample {
+    fn sample(&mut self) -> SourceOutput {
         self.system.refresh_cpu();
         let usage = self.system.global_cpu_info().cpu_usage().clamp(0.0, 100.0);
         let now = Instant::now();
-        let mut event = None;
+        let mut events = Vec::new();
 
         if usage >= CPU_ALERT_THRESHOLD {
             let started = *self.high_cpu_since.get_or_insert(now);
@@ -40,7 +43,7 @@ impl CpuMonitor {
                 let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)
                     .unwrap_or_default().as_secs();
                 let sequence = EVENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-                event = Some(FloeEvent {
+                events.push(FloeEvent {
                     id: format!("cpu-{timestamp}-{sequence}"),
                     source: "system.cpu".into(),
                     title: "Sustained CPU activity".into(),
@@ -57,6 +60,12 @@ impl CpuMonitor {
             self.high_cpu_since = None;
         }
 
-        CpuSample { usage, event }
+        SourceOutput { cpu_usage: Some(usage), events }
+    }
+}
+
+impl EventSource for CpuMonitor {
+    fn collect(&mut self) -> Result<SourceOutput, String> {
+        Ok(self.sample())
     }
 }
