@@ -40,6 +40,8 @@ impl EventEngine {
     }
 
     pub fn poll(&mut self) {
+        let mut errors = Vec::new();
+
         for source in &mut self.sources {
             match source.collect() {
                 Ok(SourceOutput { cpu_usage, events }) => {
@@ -51,7 +53,7 @@ impl EventEngine {
 
                     for event in events {
                         if let Err(error) = self.journal.push(event.clone()) {
-                            self.record_error(error);
+                            errors.push(error);
                         }
                         self.pending_events.push_back(event);
                         while self.pending_events.len() > MAX_PENDING_EVENTS {
@@ -59,8 +61,12 @@ impl EventEngine {
                         }
                     }
                 }
-                Err(error) => self.record_error(error),
+                Err(error) => errors.push(error),
             }
+        }
+
+        for error in errors {
+            self.record_error(error);
         }
     }
 
