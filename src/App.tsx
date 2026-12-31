@@ -4,6 +4,15 @@ import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from 
 
 type Tab = "system" | "events" | "settings";
 type DeliveryMode = "broadcast" | "silent";
+type FloeEvent = {
+  id: string;
+  source: string;
+  title: string;
+  description: string;
+  severity: "info" | "warning" | "critical";
+  timestamp: number;
+};
+type CpuSample = { usage: number; event: FloeEvent | null };
 
 const compactSize = { width: 196, height: 48 };
 const expandedSize = { width: 456, height: 414 };
@@ -28,6 +37,10 @@ function readMode(): DeliveryMode {
   return localStorage.getItem("floe.delivery-mode") === "silent" ? "silent" : "broadcast";
 }
 
+function formatTime(timestamp: number) {
+  return new Date(timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export default function App() {
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>("system");
@@ -36,6 +49,9 @@ export default function App() {
   const [immersive, setImmersive] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [lastSample, setLastSample] = useState("Waiting for first sample");
+  const [events, setEvents] = useState<FloeEvent[]>([]);
+  const [alert, setAlert] = useState<FloeEvent | null>(null);
+  const [eventError, setEventError] = useState<string | null>(null);
 
   const setOpen = useCallback((next: boolean) => {
     setExpanded(next);
@@ -61,22 +77,45 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+
+    const loadEvents = async () => {
+      if (!isTauri()) return;
+      try {
+        const history = await invoke<FloeEvent[]>("list_events");
+        if (active) setEvents(history);
+      } catch {
+        if (active) setEventError("Event history could not be loaded.");
+      }
+    };
+
     const sample = async () => {
       if (!isTauri()) return;
       try {
-        const value = await invoke<number>("sample_cpu");
-        if (active && Number.isFinite(value)) {
-          setCpu(Math.max(0, Math.min(100, value)));
+        const result = await invoke<CpuSample>("sample_cpu");
+        if (!active) return;
+        if (Number.isFinite(result.usage)) {
+          setCpu(Math.max(0, Math.min(100, result.usage)));
           setLastSample("Live · native Windows sample");
+        }
+        if (result.event) {
+          setEvents(current => [result.event!, ...current.filter(item => item.id !== result.event!.id)].slice(0, 100));
+          if (mode === "broadcast") {
+            setAlert(result.event);
+            setExpanded(true);
+            setTab("events");
+            if (immersive) setRevealed(true);
+          }
         }
       } catch {
         if (active) setLastSample("CPU sample unavailable");
       }
     };
+
+    void loadEvents();
     void sample();
     const timer = window.setInterval(sample, 2500);
     return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  }, [mode, immersive]);
 
   useEffect(() => {
     localStorage.setItem("floe.delivery-mode", mode);
@@ -87,6 +126,18 @@ export default function App() {
     setImmersive(next);
     setRevealed(false);
     if (next) setExpanded(false);
+  };
+
+  const clearHistory = async () => {
+    if (!isTauri()) return;
+    try {
+      await invoke("clear_events");
+      setEvents([]);
+      setAlert(null);
+      setEventError(null);
+    } catch {
+      setEventError("Event history could not be cleared.");
+    }
   };
 
   const showIsland = expanded || !immersive || revealed;
@@ -103,7 +154,7 @@ export default function App() {
           <button className="collapsed" onClick={() => setOpen(true)} aria-label="Open FLOE">
             <span className="brand-mark"><i /><i /><i /></span>
             <span className="brand-name">FLOE</span>
-            <span className="status-dot" />
+            <span className={alert ? "status-dot alert-dot" : "status-dot"} />
           </button>
         ) : (
           <>
@@ -115,7 +166,7 @@ export default function App() {
               </div>
               <nav className="tabs" aria-label="FLOE sections">
                 <button className={tab === "system" ? "active" : ""} onClick={() => setTab("system")}>System</button>
-                <button className={tab === "events" ? "active" : ""} onClick={() => setTab("events")}>Events</button>
+                <button className={tab === "events" ? "active" : ""} onClick={() => setTab("events")}>Events{events.length > 0 && <span className="tab-count">{events.length}</span>}</button>
                 <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Settings</button>
               </nav>
               <button className="close" onClick={() => setOpen(false)} aria-label="Collapse FLOE">×</button>
@@ -140,16 +191,33 @@ export default function App() {
                       ))}
                     </div>
                   </article>
-                  <div className="note-row"><span className="note-icon">i</span><p>FLOE only surfaces information when it matters. More system signals will arrive in later releases.</p></div>
+                  <div className="note-row"><span className="note-icon">i</span><p>FLOE watches for sustained system pressure and keeps important events in a local journal.</p></div>
                 </section>
               )}
 
               {tab === "events" && (
                 <section className="events-view">
-                  <span className="eyebrow">EVENT JOURNAL</span>
-                  <h1>Nothing to catch up on.</h1>
-                  <p className="muted">Relevant Windows events will appear here as integrations are added. Items remain available after the island dismisses them.</p>
-                  <div className="empty-line"><span className="status-dot" /> Listening layer is not connected yet</div>
+                  <div className="events-heading">
+                    <div><span className="eyebrow">EVENT JOURNAL</span><h1>{events.length ? "Worth a look." : "Nothing to catch up on."}</h1></div>
+                    {events.length > 0 && <button className="clear-events" onClick={clearHistory}>Clear history</button>}
+                  </div>
+                  {alert && mode === "broadcast" && (
+                    <div className="event-alert"><span className="alert-mark">!</span><div><b>New important event</b><span>{alert.title}</span></div><button onClick={() => setAlert(null)} aria-label="Dismiss alert">×</button></div>
+                  )}
+                  {eventError && <p className="event-error">{eventError}</p>}
+                  {events.length === 0 ? (
+                    <><p className="muted">FLOE keeps a local record of relevant system activity. New event sources will be connected in later iterations.</p><div className="empty-line"><span className="status-dot" /> Monitoring the system for sustained CPU pressure</div></>
+                  ) : (
+                    <div className="event-list">
+                      {events.map(item => (
+                        <article className="event-item" key={item.id}>
+                          <span className={`event-severity ${item.severity}`} />
+                          <div className="event-copy"><strong>{item.title}</strong><p>{item.description}</p><span>{item.source}</span></div>
+                          <time>{formatTime(item.timestamp)}</time>
+                        </article>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -164,11 +232,11 @@ export default function App() {
                   <div className="setting setting-stack">
                     <div><strong>When immersive is active</strong><p>Choose whether important events may interrupt.</p></div>
                     <div className="mode-options">
-                      <button className={mode === "silent" ? "selected" : ""} onClick={() => setMode("silent")}><b>Silent</b><span>Keep alerts hidden</span></button>
-                      <button className={mode === "broadcast" ? "selected" : ""} onClick={() => setMode("broadcast")}><b>Broadcast</b><span>Allow important alerts</span></button>
+                      <button className={mode === "silent" ? "selected" : ""} onClick={() => setMode("silent")}><b>Silent</b><span>Collect, but do not reveal</span></button>
+                      <button className={mode === "broadcast" ? "selected" : ""} onClick={() => setMode("broadcast")}><b>Broadcast</b><span>Reveal important events</span></button>
                     </div>
                   </div>
-                  <p className="settings-foot">Event collection is not connected in this build. This preference controls future alert presentation.</p>
+                  <p className="settings-foot">Event collection continues in both modes. Silent changes presentation only; it never discards an event.</p>
                 </section>
               )}
             </div>
