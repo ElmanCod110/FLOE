@@ -20,7 +20,7 @@ This release deliberately does not pretend that unsupported integrations are liv
 Requirements: Node.js 22+ and the Rust toolchain supported by Tauri 2.
 
 ```sh
-npm ci
+npm install
 npm run tauri dev
 ```
 
