@@ -164,11 +164,11 @@ export default function App() {
                   <div className="setting setting-stack">
                     <div><strong>When immersive is active</strong><p>Choose whether important events may interrupt.</p></div>
                     <div className="mode-options">
-                      <button className={mode === "silent" ? "selected" : ""} onClick={() => setMode("silent")}><b>Silent</b><span>Record quietly</span></button>
-                      <button className={mode === "broadcast" ? "selected" : ""} onClick={() => setMode("broadcast")}><b>Broadcast</b><span>Show important events</span></button>
+                      <button className={mode === "silent" ? "selected" : ""} onClick={() => setMode("silent")}><b>Silent</b><span>Keep alerts hidden</span></button>
+                      <button className={mode === "broadcast" ? "selected" : ""} onClick={() => setMode("broadcast")}><b>Broadcast</b><span>Allow important alerts</span></button>
                     </div>
                   </div>
-                  <p className="settings-foot">Silent keeps event history. It only changes what appears on screen.</p>
+                  <p className="settings-foot">Event collection is not connected in this build. This preference controls future alert presentation.</p>
                 </section>
               )}
             </div>
