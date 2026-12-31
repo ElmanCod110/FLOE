@@ -58,9 +58,6 @@ New-Item -ItemType Directory -Path $assets -Force | Out-Null
 
 $publisher = "CN=FLOE Development"
 $certificate = $null
-$trustedRoot = $false
-$trustedPeople = $false
-$certificateThumbprint = $null
 $pfxPath = Join-Path $stage "floe-test-signing.pfx"
 $certificatePath = Join-Path $resolvedOutput "FLOE-MSIX-Test-Certificate.cer"
 $packagePath = Join-Path $resolvedOutput "FLOE_$($packageVersion)_x64.msix"
@@ -115,6 +112,7 @@ try {
 
     Write-Host "Creating an ephemeral development signing certificate with .NET CertificateRequest..."
     $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+    try {
         $distinguishedName = [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($publisher)
         $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
             $distinguishedName,
@@ -141,7 +139,10 @@ try {
 
         $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
         $notAfter = $notBefore.AddYears(5)
-    $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
+        $certificate = $request.CreateSelfSigned($notBefore, $notAfter)
+    } finally {
+        $rsa.Dispose()
+    }
 
     $plainPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $pfxBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $plainPassword)
@@ -150,58 +151,73 @@ try {
     $cerBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)
     [System.IO.File]::WriteAllBytes($certificatePath, $cerBytes)
     [System.Array]::Clear($cerBytes, 0, $cerBytes.Length)
-    $rsa.Dispose()
 
-    $certificateThumbprint = $certificate.Thumbprint
-    Write-Host "Adding the public test certificate to the temporary CurrentUser Root store..."
-    $rootStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
-        [System.Security.Cryptography.X509Certificates.StoreName]::Root,
-        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
-    )
-    try {
-        $rootStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-        $rootStore.Add($certificate)
-        $trustedRoot = $true
-    } finally {
-        $rootStore.Close()
-    }
-
-    Write-Host "Adding the public test certificate to the temporary CurrentUser TrustedPeople store..."
-    $peopleStore = [System.Security.Cryptography.X509Certificates.X509Store]::new(
-        [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
-        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
-    )
-    try {
-        $peopleStore.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-        $peopleStore.Add($certificate)
-        $trustedPeople = $true
-    } finally {
-        $peopleStore.Close()
-    }
-
-    Write-Host "Signing MSIX with a temporary test certificate..."
+    Write-Host "Signing MSIX with the temporary test certificate..."
     & $signTool.FullName sign /fd SHA256 /f $pfxPath /p $plainPassword $packagePath
     if ($LASTEXITCODE -ne 0) {
         throw "SignTool failed to sign the MSIX package (exit code $LASTEXITCODE)."
     }
 
-    & $signTool.FullName verify /pa /v $packagePath
-    if ($LASTEXITCODE -ne 0) {
-        throw "SignTool could not verify the generated MSIX package (exit code $LASTEXITCODE)."
+    Write-Host "Verifying the embedded MSIX CMS signature without modifying Windows certificate stores..."
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Add-Type -AssemblyName System.Security.Cryptography.Pkcs
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($packagePath)
+    try {
+        $signatureEntry = $archive.GetEntry("AppxSignature.p7x")
+        if ($null -eq $signatureEntry) {
+            throw "The signed MSIX does not contain AppxSignature.p7x."
+        }
+
+        $signatureStream = $signatureEntry.Open()
+        try {
+            $signatureBytes = [byte[]]::new([int]$signatureEntry.Length)
+            $bytesRead = $signatureStream.Read($signatureBytes, 0, $signatureBytes.Length)
+            if ($bytesRead -ne $signatureBytes.Length) {
+                throw "Could not read the complete AppxSignature.p7x entry."
+            }
+        } finally {
+            $signatureStream.Dispose()
+        }
+
+        if ($signatureBytes.Length -le 4) {
+            throw "AppxSignature.p7x is shorter than its required header and CMS payload."
+        }
+
+        $expectedP7xHeader = [BitConverter]::GetBytes([uint32]0x58434b50)
+        for ($index = 0; $index -lt $expectedP7xHeader.Length; $index++) {
+            if ($signatureBytes[$index] -ne $expectedP7xHeader[$index]) {
+                throw "AppxSignature.p7x has an invalid MSIX signature header."
+            }
+        }
+
+        $cmsBytes = [byte[]]::new($signatureBytes.Length - 4)
+        [Array]::Copy($signatureBytes, 4, $cmsBytes, 0, $cmsBytes.Length)
+        $signedCms = [System.Security.Cryptography.Pkcs.SignedCms]::new()
+        $signedCms.Decode($cmsBytes)
+        $signedCms.CheckSignature($true)
+
+        if ($signedCms.SignerInfos.Count -ne 1) {
+            throw "Expected exactly one signer in the MSIX CMS signature."
+        }
+        $signerCertificate = $signedCms.SignerInfos[0].Certificate
+        if ($null -eq $signerCertificate -or $signerCertificate.Thumbprint -ne $certificate.Thumbprint) {
+            throw "The embedded MSIX signer does not match the generated test certificate."
+        }
+        if ($signedCms.ContentInfo.ContentType.Value -ne "1.3.6.1.4.1.311.2.1.4") {
+            throw "The MSIX signature does not contain the expected SPC indirect-data content type."
+        }
+    } finally {
+        $archive.Dispose()
     }
 
-    Write-Host "MSIX package created and signature verified: $packagePath"
+    Write-Host "MSIX CMS signature is cryptographically valid and matches the generated test certificate."
+    Write-Host "Certificate trust and Windows package deployment validation are intentionally not performed in CI."
     Write-Host "The accompanying CER is for local test installation only: $certificatePath"
+
 } finally {
     if ($certificate) {
-        $thumbprint = $certificate.Thumbprint
-        if ($trustedPeople) {
-            Remove-Item -Path "Cert:\CurrentUser\TrustedPeople\$thumbprint" -ErrorAction SilentlyContinue
-        }
-        if ($trustedRoot) {
-            Remove-Item -Path "Cert:\CurrentUser\Root\$thumbprint" -ErrorAction SilentlyContinue
-        }
-        Remove-Item -Path "Cert:\CurrentUser\My\$thumbprint" -ErrorAction SilentlyContinue
         $certificate.Dispose()
     }
     if (Test-Path -LiteralPath $pfxPath) {
